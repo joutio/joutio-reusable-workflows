@@ -1,0 +1,117 @@
+name: Service Release
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: "Java version"
+        required: false
+        type: string
+        default: "25"
+      github-username:
+        description: "GitHub username used for GitHub Packages and GHCR authentication"
+        required: true
+        type: string
+      service-name:
+        description: "Service name (used for Docker image name and deploy target)"
+        required: true
+        type: string
+      port:
+        description: "Container port exposed by the service"
+        required: false
+        type: string
+        default: "8080"
+      aot-training-env:
+        description: "Variables (KEY=VALUE par ligne, valeurs factices) du démarrage d'entraînement du cache AOT, profil local"
+        required: false
+        type: string
+        default: ""
+      release-assets-command:
+        description: "Commande qui produit les fichiers joints à la release (RELEASE_VERSION = version publiée)"
+        required: false
+        type: string
+        default: ""
+      release-assets:
+        description: "Fichiers joints à la release GitHub (chemins séparés par des espaces), produits par release-assets-command"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      GITHUB_PASSWORD:
+        description: "GitHub token (PAT) for release, packages and repository_dispatch"
+        required: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout reusable workflow assets
+        uses: actions/checkout@v5
+        with:
+          repository: joutio/joutio-reusable-workflows
+          path: reusable-workflows
+          sparse-checkout: docker
+          token: ${{ secrets.GITHUB_PASSWORD }}
+
+      - name: Setup Java + Maven
+        uses: joutio/joutio-reusable-workflows/actions/setup-java-maven@main
+        with:
+          java-version: ${{ inputs.java-version }}
+          server-username: ${{ inputs.github-username }}
+          server-password: ${{ secrets.GITHUB_PASSWORD }}
+
+      - name: Semantic Release
+        id: release
+        uses: joutio/joutio-reusable-workflows/actions/semantic-release@main
+        with:
+          release-profile: maven
+          github-token: ${{ secrets.GITHUB_PASSWORD }}
+
+      - name: Get release version
+        if: steps.release.outputs.released == 'true'
+        id: version
+        run: |
+          echo "version=${{ steps.release.outputs.version }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find JAR
+        if: steps.release.outputs.released == 'true'
+        id: jar
+        run: |
+          JAR=$(find . -path '*/target/*.jar' -name '*-infrastructure-*.jar' ! -name '*-plain.jar' | head -1)
+          if [ -z "$JAR" ]; then
+            JAR=$(find . -path '*/target/*.jar' ! -name '*-plain.jar' ! -name 'original-*' | head -1)
+          fi
+          echo "jar_path=${JAR}" >> "$GITHUB_OUTPUT"
+
+      - name: Stage JAR for Docker build
+        if: steps.version.outputs.version && steps.jar.outputs.jar_path
+        run: cp "${{ steps.jar.outputs.jar_path }}" app.jar
+
+      - name: Build & Push Docker image
+        if: steps.release.outputs.released == 'true' && steps.jar.outputs.jar_path
+        uses: joutio/joutio-reusable-workflows/actions/build-push-docker@main
+        with:
+          service-name: ${{ inputs.service-name }}
+          version: ${{ steps.version.outputs.version }}
+          dockerfile: service
+          extra-build-args: |
+            PORT=${{ inputs.port }}
+            JAR_FILE=app.jar
+          github-username: ${{ inputs.github-username }}
+          github-password: ${{ secrets.GITHUB_PASSWORD }}
+          repository: ${{ github.repository }}
+          aot-training-env: ${{ inputs.aot-training-env }}
+
+      - name: Attach release assets
+        if: steps.release.outputs.released == 'true' && inputs.release-assets != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_PASSWORD }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ${{ inputs.release-assets-command }}
+          gh release upload "v${RELEASE_VERSION}" ${{ inputs.release-assets }} --clobber
