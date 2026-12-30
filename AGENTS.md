@@ -2,7 +2,7 @@
 
 GitHub Actions communes à tous les dépôts Joutio : workflows réutilisables (`.github/workflows/`),
 actions composites (`actions/`), Dockerfiles (`docker/`), configuration Maven, npm et
-semantic-release partagée. Hors architecture hexagonale.
+semantic-release partagée.
 
 Lire : `../../AGENTS.md`, puis **[`docs/ops/ci.md`](../../docs/ops/ci.md)** (workflows, actions,
 release, secrets des dépôts, rétention du stockage).

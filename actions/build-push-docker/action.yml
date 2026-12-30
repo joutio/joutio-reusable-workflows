@@ -62,7 +62,7 @@ runs:
           docker login ghcr.io -u ${{ inputs.github-username }} --password-stdin
 
     # Variante `service` : cache AOT de JDK 25. L'image sans cache (cible `app`) démarre une fois sous QEMU (arm64,
-    # même JVM que la prod), profil `local`, contre une Postgres et un Kafka éphémères, jusqu'au rafraîchissement du
+    # même JVM que la prod), profil `local`, contre un Postgres éphémère, jusqu'au rafraîchissement du
     # contexte (`spring.context.exit=onRefresh`), puis la cible `aot` embarque le cache produit (`app.aot`).
     - name: Build image for AOT training
       if: inputs.dockerfile == 'service'
@@ -87,14 +87,11 @@ runs:
       shell: bash
       run: |
         docker run -d --name aot-postgres --network host \
-          -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=joutio_${{ inputs.service-name }} \
+          -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=joutio \
           postgres:16-alpine
-        docker run -d --name aot-kafka --network host apache/kafka:3.7.0
-        trap 'docker rm -f aot-postgres aot-kafka >/dev/null' EXIT
+        trap 'docker rm -f aot-postgres >/dev/null' EXIT
         for i in $(seq 1 60); do
-          docker exec aot-postgres pg_isready -U postgres >/dev/null 2>&1 \
-            && docker exec aot-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 \
-            && break
+          docker exec aot-postgres pg_isready -U postgres >/dev/null 2>&1 && break
           sleep 2
         done
 
