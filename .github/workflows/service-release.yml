@@ -82,10 +82,7 @@ jobs:
         if: steps.release.outputs.released == 'true'
         id: jar
         run: |
-          JAR=$(find . -path '*/target/*.jar' -name '*-infrastructure-*.jar' ! -name '*-plain.jar' | head -1)
-          if [ -z "$JAR" ]; then
-            JAR=$(find . -path '*/target/*.jar' ! -name '*-plain.jar' ! -name 'original-*' | head -1)
-          fi
+          JAR=$(find target -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' ! -name 'original-*' | head -1)
           echo "jar_path=${JAR}" >> "$GITHUB_OUTPUT"
 
       - name: Stage JAR for Docker build

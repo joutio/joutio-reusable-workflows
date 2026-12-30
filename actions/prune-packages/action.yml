@@ -1,5 +1,5 @@
 name: Prune GitHub Packages versions
-description: Supprime les anciennes versions de packages (containers GHCR ou Maven) en conservant les N plus récentes et les tags/versions protégés.
+description: Supprime les anciennes versions de packages (images GHCR) en conservant les N plus récentes et les tags protégés.
 
 inputs:
   token:
@@ -8,20 +8,16 @@ inputs:
   owner:
     description: "Organisation propriétaire des packages"
     required: true
-  package-type:
-    description: "Type de package : container ou maven"
-    required: false
-    default: container
   keep:
     description: "Nombre de versions les plus récentes à conserver par package"
     required: false
     default: "1"
   packages:
-    description: "Liste CSV de packages à traiter (vide = tous ceux du type)"
+    description: "Liste CSV de packages à traiter (vide = tous)"
     required: false
     default: ""
   protect-tags:
-    description: "Liste CSV de tags (container) ou versions (maven) à ne jamais supprimer, pour tous les packages (fallback)"
+    description: "Liste CSV de tags à ne jamais supprimer, pour tous les packages (fallback)"
     required: false
     default: ""
   protect-map:
@@ -36,12 +32,11 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Prune ${{ inputs.package-type }} packages
+    - name: Prune container packages
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
         OWNER: ${{ inputs.owner }}
-        PACKAGE_TYPE: ${{ inputs.package-type }}
         KEEP: ${{ inputs.keep }}
         PACKAGES: ${{ inputs.packages }}
         PROTECT_TAGS: ${{ inputs.protect-tags }}
@@ -56,7 +51,7 @@ runs:
         fi
 
         if [ -z "$PACKAGES" ]; then
-          mapfile -t PKG_LIST < <(gh api --paginate "/orgs/$OWNER/packages?package_type=$PACKAGE_TYPE&per_page=100" --jq '.[].name')
+          mapfile -t PKG_LIST < <(gh api --paginate "/orgs/$OWNER/packages?package_type=container&per_page=100" --jq '.[].name')
         else
           IFS=',' read -ra PKG_LIST <<< "$PACKAGES"
         fi
@@ -86,18 +81,14 @@ runs:
           return 1
         }
 
-        # Containers : le "label" est la liste des tags ; Maven : le nom de version.
-        if [ "$PACKAGE_TYPE" = "container" ]; then
-          JQ='.[] | "\(.created_at)\t\(.id)\t\(.metadata.container.tags // [] | join(","))"'
-        else
-          JQ='.[] | "\(.created_at)\t\(.id)\t\(.name)"'
-        fi
+        # Le « label » d'une version est la liste de ses tags.
+        JQ='.[] | "\(.created_at)\t\(.id)\t\(.metadata.container.tags // [] | join(","))"'
 
         total_deleted=0
         for pkg in "${PKG_LIST[@]}"; do
           [ -z "$pkg" ] && continue
           echo "::group::Package $pkg"
-          versions=$(gh api --paginate "/orgs/$OWNER/packages/$PACKAGE_TYPE/$pkg/versions?per_page=100" \
+          versions=$(gh api --paginate "/orgs/$OWNER/packages/container/$pkg/versions?per_page=100" \
             --jq "$JQ" | sort -r)
           count=$(printf '%s\n' "$versions" | grep -c . || true)
           echo "  $count versions trouvées (keep=$KEEP, dry-run=$DRY_RUN)"
@@ -117,7 +108,7 @@ runs:
               echo "  [dry-run] DELETE $id ($created) [$label]"
             else
               echo "  DELETE  $id ($created) [$label]"
-              gh api -X DELETE "/orgs/$OWNER/packages/$PACKAGE_TYPE/$pkg/versions/$id"
+              gh api -X DELETE "/orgs/$OWNER/packages/container/$pkg/versions/$id"
               total_deleted=$((total_deleted + 1))
             fi
           done <<< "$versions"
