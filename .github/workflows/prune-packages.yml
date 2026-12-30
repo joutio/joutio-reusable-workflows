@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
           echo "Cutoff (last_accessed_at < $cutoff)"
-          repos=$(gh repo list "$ORG" --limit 200 --json name,isPrivate --jq '.[] | select(.isPrivate) | .name')
+          repos=$(gh repo list "$ORG" --no-archived --limit 200 --json name,isPrivate --jq '.[] | select(.isPrivate) | .name')
           for repo in $repos; do
             echo "::group::$repo"
             gh api --paginate "/repos/$ORG/$repo/actions/caches?per_page=100" \
